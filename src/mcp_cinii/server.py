@@ -10,7 +10,18 @@ from mcp.server.fastmcp import FastMCP
 mcp = FastMCP("mcp-cinii")
 
 CINII_API_BASE = "https://cir.nii.ac.jp/opensearch/"
-CINII_ITEM_BASE = "https://cir.nii.ac.jp/"
+CINII_ITEM_BASE = "https://cir.nii.ac.jp/crid/"
+
+# CiNii Research's OpenSearch API takes the resource type as a path segment
+# (e.g. "https://cir.nii.ac.jp/opensearch/articles"), not a query parameter.
+_RESOURCE_TYPE_SEGMENTS: dict[str, str] = {
+    "": "all",
+    "Article": "articles",
+    "Book": "books",
+    "Dissertation": "dissertations",
+    "Data": "data",
+    "Research Project": "projects",
+}
 
 
 def _make_params(
@@ -18,7 +29,6 @@ def _make_params(
     count: int,
     start: int,
     lang: str,
-    resource_type: str | None,
     appid: str | None = None,
 ) -> dict[str, Any]:
     params: dict[str, Any] = {
@@ -28,8 +38,6 @@ def _make_params(
         "start": max(1, start),
         "lang": lang,
     }
-    if resource_type:
-        params["type"] = resource_type
     if appid:
         params["appid"] = appid
     return params
@@ -56,16 +64,22 @@ async def search_cinii(
     Returns:
         JSON-LD response from CiNii Research as a formatted JSON string.
     """
+    try:
+        segment = _RESOURCE_TYPE_SEGMENTS[resource_type]
+    except KeyError:
+        valid = ", ".join(repr(k) for k in _RESOURCE_TYPE_SEGMENTS if k)
+        raise ValueError(
+            f"invalid resource_type {resource_type!r}; must be one of {valid} or \"\""
+        ) from None
     params = _make_params(
         query=query,
         count=count,
         start=start,
         lang=lang,
-        resource_type=resource_type or None,
         appid=os.environ.get("CINII_APP_ID"),
     )
     async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.get(CINII_API_BASE, params=params)
+        response = await client.get(f"{CINII_API_BASE}{segment}", params=params)
         response.raise_for_status()
     return json.dumps(response.json(), ensure_ascii=False, indent=2)
 
@@ -75,16 +89,16 @@ async def get_cinii_item(item_id: str, lang: str = "ja") -> str:
     """Retrieve metadata for a single CiNii Research item by its ID.
 
     Args:
-        item_id: The CiNii Research item identifier, e.g. "1390282680310349696".
-            This is the numeric part that appears after "https://cir.nii.ac.jp/"
+        item_id: The CiNii Research CRID, e.g. "1971993809790115224". This is
+            the numeric part that appears after "https://cir.nii.ac.jp/crid/"
             in the item URL.
         lang: Response language, "ja" (Japanese) or "en" (English). Default "ja".
 
     Returns:
         JSON-LD metadata for the item as a formatted JSON string.
     """
-    url = f"{CINII_ITEM_BASE}{item_id}"
-    params: dict[str, Any] = {"format": "json", "lang": lang}
+    url = f"{CINII_ITEM_BASE}{item_id}.json"
+    params: dict[str, Any] = {"lang": lang}
     appid = os.environ.get("CINII_APP_ID")
     if appid:
         params["appid"] = appid

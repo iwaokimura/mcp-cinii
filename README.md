@@ -23,7 +23,7 @@ Retrieve metadata for a single CiNii Research item by its ID.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `item_id` | string | — | Numeric ID from the item URL (e.g. `"1390282680310349696"`) |
+| `item_id` | string | — | CiNii Research CRID from the item URL (e.g. `"1971993809790115224"`) |
 | `lang` | string | `"ja"` | Response language: `"ja"` or `"en"` |
 
 Returns JSON-LD metadata for the item.
