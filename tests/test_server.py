@@ -127,6 +127,62 @@ async def test_get_cinii_item_passes_params():
 
 
 @pytest.mark.asyncio
+async def test_search_cinii_includes_appid_when_set(monkeypatch):
+    monkeypatch.setenv("CINII_APP_ID", "test-app-id")
+    with respx.mock:
+        route = respx.get(CINII_API_BASE).mock(
+            return_value=httpx.Response(200, json=SAMPLE_SEARCH_RESPONSE)
+        )
+        await search_cinii("test")
+
+    request = route.calls.last.request
+    assert request.url.params["appid"] == "test-app-id"
+
+
+@pytest.mark.asyncio
+async def test_search_cinii_omits_appid_when_not_set(monkeypatch):
+    monkeypatch.delenv("CINII_APP_ID", raising=False)
+    with respx.mock:
+        route = respx.get(CINII_API_BASE).mock(
+            return_value=httpx.Response(200, json=SAMPLE_SEARCH_RESPONSE)
+        )
+        await search_cinii("test")
+
+    request = route.calls.last.request
+    assert "appid" not in request.url.params
+
+
+@pytest.mark.asyncio
+async def test_get_cinii_item_includes_appid_when_set(monkeypatch):
+    monkeypatch.setenv("CINII_APP_ID", "test-app-id")
+    item_id = "1390282680310349696"
+    url = f"{CINII_ITEM_BASE}{item_id}"
+    with respx.mock:
+        route = respx.get(url).mock(
+            return_value=httpx.Response(200, json=SAMPLE_ITEM_RESPONSE)
+        )
+        await get_cinii_item(item_id)
+
+    request = route.calls.last.request
+    assert request.url.params["appid"] == "test-app-id"
+
+
+@pytest.mark.asyncio
+async def test_get_cinii_item_omits_appid_when_not_set(monkeypatch):
+    monkeypatch.delenv("CINII_APP_ID", raising=False)
+    item_id = "1390282680310349696"
+    url = f"{CINII_ITEM_BASE}{item_id}"
+    with respx.mock:
+        route = respx.get(url).mock(
+            return_value=httpx.Response(200, json=SAMPLE_ITEM_RESPONSE)
+        )
+        await get_cinii_item(item_id)
+
+    request = route.calls.last.request
+    assert "appid" not in request.url.params
+
+
+@pytest.mark.asyncio
 async def test_search_cinii_http_error_propagates():
     with respx.mock:
         respx.get(CINII_API_BASE).mock(

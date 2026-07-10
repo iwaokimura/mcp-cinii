@@ -34,15 +34,23 @@ Returns JSON-LD metadata for the item.
 pip install mcp-cinii
 ```
 
+## Configuration
+
+CiNii Research's OpenSearch API requires an application ID (`appid`). Register as a
+developer and obtain one at
+[CiNii - API User Registration](https://support.nii.ac.jp/ja/cinii/api/developer),
+then set it via the `CINII_APP_ID` environment variable. If unset, requests are sent
+without `appid` (may be subject to stricter rate limits).
+
 ## Usage with Claude Code
 
 ```bash
-claude mcp add --transport stdio cinii -- mcp-cinii
+claude mcp add --transport stdio cinii -e CINII_APP_ID=<your-appid> -- mcp-cinii
 ```
 
 ## Development
 
 ```bash
-pip install -e ".[dev]"
-pytest
+uv sync --group dev
+uv run pytest
 ```

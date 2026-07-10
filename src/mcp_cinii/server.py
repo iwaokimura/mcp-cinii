@@ -1,6 +1,7 @@
 """MCP server for CiNii Research API (JSON-LD format)."""
 
 import json
+import os
 from typing import Any
 
 import httpx
@@ -18,6 +19,7 @@ def _make_params(
     start: int,
     lang: str,
     resource_type: str | None,
+    appid: str | None = None,
 ) -> dict[str, Any]:
     params: dict[str, Any] = {
         "q": query,
@@ -28,6 +30,8 @@ def _make_params(
     }
     if resource_type:
         params["type"] = resource_type
+    if appid:
+        params["appid"] = appid
     return params
 
 
@@ -58,6 +62,7 @@ async def search_cinii(
         start=start,
         lang=lang,
         resource_type=resource_type or None,
+        appid=os.environ.get("CINII_APP_ID"),
     )
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.get(CINII_API_BASE, params=params)
@@ -79,7 +84,10 @@ async def get_cinii_item(item_id: str, lang: str = "ja") -> str:
         JSON-LD metadata for the item as a formatted JSON string.
     """
     url = f"{CINII_ITEM_BASE}{item_id}"
-    params = {"format": "json", "lang": lang}
+    params: dict[str, Any] = {"format": "json", "lang": lang}
+    appid = os.environ.get("CINII_APP_ID")
+    if appid:
+        params["appid"] = appid
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.get(url, params=params)
         response.raise_for_status()
