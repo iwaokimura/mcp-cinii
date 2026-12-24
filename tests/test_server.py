@@ -1,6 +1,7 @@
 """Tests for the mcp-cinii MCP server tools."""
 
 import json
+import logging
 
 import pytest
 import respx
@@ -420,3 +421,15 @@ async def test_search_researchers_rejects_bad_arguments(kwargs, message):
     with respx.mock:  # no route: any request would fail the test
         with pytest.raises(ValueError, match=message):
             await search_cinii_researchers(**kwargs)
+
+
+@pytest.mark.asyncio
+async def test_appid_is_not_logged(monkeypatch, caplog):
+    monkeypatch.setenv("CINII_APP_ID", "test-app-id")
+    caplog.set_level(logging.DEBUG)
+    with respx.mock:
+        respx.get(f"{CINII_API_BASE}all").mock(
+            return_value=httpx.Response(200, json=SAMPLE_SEARCH_RESPONSE)
+        )
+        await search_cinii("test")
+    assert "test-app-id" not in caplog.text

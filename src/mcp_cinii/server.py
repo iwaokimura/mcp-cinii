@@ -1,6 +1,7 @@
 """MCP server for CiNii Research API (JSON-LD format)."""
 
 import json
+import logging
 import os
 import re
 from typing import Any
@@ -9,6 +10,10 @@ import httpx
 from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP("mcp-cinii")
+
+# httpx logs every request URL at INFO level, which would write the user's
+# appid to stderr.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 CINII_API_BASE = "https://cir.nii.ac.jp/opensearch/"
 CINII_ITEM_BASE = "https://cir.nii.ac.jp/crid/"
