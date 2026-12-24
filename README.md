@@ -28,10 +28,17 @@ Retrieve metadata for a single CiNii Research item by its ID.
 
 Returns JSON-LD metadata for the item.
 
+> **Known issue (December 2026):** without an `appid`, CiNii Research answers item
+> requests with a bot-protection challenge instead of data, and this tool reports an
+> error. Whether a valid `appid` avoids this has not been confirmed. `search_cinii`
+> is not affected.
+
 ## Installation
 
+The package is not published on PyPI. Install it from GitHub:
+
 ```bash
-pip install mcp-cinii
+uv tool install git+https://github.com/iwaokimura/mcp-cinii
 ```
 
 ## Configuration
@@ -40,7 +47,8 @@ CiNii Research's OpenSearch API requires an application ID (`appid`). Register a
 developer and obtain one at
 [CiNii - API User Registration](https://support.nii.ac.jp/ja/cinii/api/developer),
 then set it via the `CINII_APP_ID` environment variable. If unset, requests are sent
-without `appid` (may be subject to stricter rate limits).
+without `appid`; searches may still work, but this is outside the documented API usage
+and could stop working at any time. An invalid `appid` is rejected with HTTP 403.
 
 ## Usage with Claude Code
 

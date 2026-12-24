@@ -6,38 +6,73 @@ import pytest
 import respx
 import httpx
 
-from mcp_cinii.server import search_cinii, get_cinii_item, CINII_API_BASE, CINII_ITEM_BASE
+from mcp_cinii.server import (
+    CINII_API_BASE,
+    CINII_ITEM_BASE,
+    CiniiAPIError,
+    get_cinii_item,
+    search_cinii,
+)
 
 
+# Trimmed from a real response to /opensearch/all?q=機械学習&format=json&count=2
+# (2026-12-24).
 SAMPLE_SEARCH_RESPONSE = {
-    "@context": "https://cir.nii.ac.jp/schema/opensearch/context",
-    "@id": "https://cir.nii.ac.jp/opensearch/all",
-    "opensearch:totalResults": "2",
-    "opensearch:startIndex": "1",
-    "opensearch:itemsPerPage": "20",
-    "@graph": [
+    "@context": {
+        "@vocab": "http://purl.org/rss/1.0/",
+        "dc": "http://purl.org/dc/elements/1.1/",
+        "prism": "http://prismstandard.org/namespaces/basic/2.0/",
+        "opensearch": "http://a9.com/-/spec/opensearch/1.1/",
+        "@language": "ja",
+    },
+    "@id": "https://cir.nii.ac.jp/opensearch/all?q=%E6%A9%9F%E6%A2%B0%E5%AD%A6%E7%BF%92&format=json&count=2",
+    "@type": "channel",
+    "title": "CiNii Research all - 機械学習 json 2",
+    "dc:date": "2026-12-24T18:37:43.605+09:00",
+    "opensearch:totalResults": 29916,
+    "opensearch:startIndex": 1,
+    "opensearch:itemsPerPage": 2,
+    "items": [
         {
             "@id": "https://cir.nii.ac.jp/crid/1971993809790115224",
-            "dc:title": "機械学習入門",
-            "dc:creator": ["著者A"],
-            "dc:date": "2023",
+            "@type": "item",
+            "title": "「Teachable Machine」による機械学習",
+            "rdfs:seeAlso": {
+                "@id": "https://cir.nii.ac.jp/crid/1971993809790115224.json"
+            },
+            "dc:creator": ["豊田, 陽介"],
+            "dc:publisher": "工学社",
+            "dc:type": "Book",
+            "prism:publicationDate": "2022",
         },
         {
-            "@id": "https://cir.nii.ac.jp/crid/1971993809790115225",
-            "dc:title": "Deep Learning",
-            "dc:creator": ["著者B"],
-            "dc:date": "2022",
+            "@id": "https://cir.nii.ac.jp/crid/1520572359413306112",
+            "@type": "item",
+            "title": "機械学習技術の基礎と応用",
+            "rdfs:seeAlso": {
+                "@id": "https://cir.nii.ac.jp/crid/1520572359413306112.json"
+            },
+            "dc:creator": ["実応用を指向する機械学習技術調査専門委員会"],
+            "dc:type": "Article",
+            "prism:publicationName": "電気学会技術報告",
+            "prism:publicationDate": "2013-01",
         },
     ],
 }
 
+# Not a captured response: the item endpoint was behind a WAF challenge when this
+# was written. Built from the documented format
+# (https://support.nii.ac.jp/ja/cir/r_json); replace with real data when possible.
 SAMPLE_ITEM_RESPONSE = {
-    "@context": "https://cir.nii.ac.jp/schema/item/context",
+    "@context": {
+        "@vocab": "https://cir.nii.ac.jp/schema/1.0/",
+        "dc": "http://purl.org/dc/elements/1.1/",
+        "foaf": "http://xmlns.com/foaf/0.1/",
+    },
     "@id": "https://cir.nii.ac.jp/crid/1971993809790115224",
-    "dc:title": "機械学習入門",
-    "dc:creator": ["著者A"],
-    "dc:date": "2023",
-    "dc:description": "機械学習の基礎を解説する入門書。",
+    "@type": "Book",
+    "dc:title": [{"@value": "「Teachable Machine」による機械学習"}],
+    "creator": [{"foaf:name": [{"@value": "豊田, 陽介"}]}],
 }
 
 
@@ -50,9 +85,9 @@ async def test_search_cinii_returns_json():
         result = await search_cinii("機械学習")
 
     data = json.loads(result)
-    assert "opensearch:totalResults" in data
-    assert data["opensearch:totalResults"] == "2"
-    assert len(data["@graph"]) == 2
+    assert data["opensearch:totalResults"] == 29916
+    assert len(data["items"]) == 2
+    assert data["items"][0]["title"] == "「Teachable Machine」による機械学習"
 
 
 @pytest.mark.asyncio
@@ -113,7 +148,7 @@ async def test_get_cinii_item_returns_json():
         result = await get_cinii_item(item_id)
 
     data = json.loads(result)
-    assert data["dc:title"] == "機械学習入門"
+    assert data["dc:title"][0]["@value"] == "「Teachable Machine」による機械学習"
     assert data["@id"] == f"https://cir.nii.ac.jp/crid/{item_id}"
 
 
@@ -189,20 +224,58 @@ async def test_get_cinii_item_omits_appid_when_not_set(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_search_cinii_http_error_propagates():
+@pytest.mark.parametrize("status", [404, 429, 500, 503])
+async def test_http_errors_raise_without_leaking_appid(monkeypatch, status):
+    monkeypatch.setenv("CINII_APP_ID", "test-app-id")
     with respx.mock:
-        respx.get(f"{CINII_API_BASE}all").mock(
-            return_value=httpx.Response(500)
-        )
-        with pytest.raises(httpx.HTTPStatusError):
+        respx.get(f"{CINII_API_BASE}all").mock(return_value=httpx.Response(status))
+        with pytest.raises(CiniiAPIError, match=f"HTTP {status}") as excinfo:
             await search_cinii("test")
+    assert "test-app-id" not in str(excinfo.value)
 
 
 @pytest.mark.asyncio
-async def test_get_cinii_item_http_error_propagates():
-    item_id = "nonexistent"
-    url = f"{CINII_ITEM_BASE}{item_id}.json"
+async def test_get_cinii_item_reports_waf_challenge():
+    # Status, headers and empty body as observed on 2026-12-24.
+    item_id = "1390006432294648704"
     with respx.mock:
-        respx.get(url).mock(return_value=httpx.Response(404))
-        with pytest.raises(httpx.HTTPStatusError):
+        respx.get(f"{CINII_ITEM_BASE}{item_id}.json").mock(
+            return_value=httpx.Response(
+                202,
+                headers={
+                    "x-amzn-waf-action": "challenge",
+                    "content-type": "text/html; charset=UTF-8",
+                },
+            )
+        )
+        with pytest.raises(CiniiAPIError, match="bot protection"):
             await get_cinii_item(item_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("appid", "hint"),
+    [("test-app-id", "valid application ID"), (None, "CINII_APP_ID is not set")],
+)
+async def test_search_cinii_explains_403(monkeypatch, appid, hint):
+    if appid:
+        monkeypatch.setenv("CINII_APP_ID", appid)
+    else:
+        monkeypatch.delenv("CINII_APP_ID", raising=False)
+    with respx.mock:
+        respx.get(f"{CINII_API_BASE}all").mock(
+            return_value=httpx.Response(403, html="<!doctype html><html></html>")
+        )
+        with pytest.raises(CiniiAPIError, match=hint) as excinfo:
+            await search_cinii("test")
+    assert "test-app-id" not in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_non_json_success_response_raises():
+    with respx.mock:
+        respx.get(f"{CINII_API_BASE}all").mock(
+            return_value=httpx.Response(200, html="<html></html>")
+        )
+        with pytest.raises(CiniiAPIError, match="non-JSON"):
+            await search_cinii("test")

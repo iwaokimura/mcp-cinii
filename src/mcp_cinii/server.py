@@ -24,6 +24,51 @@ _RESOURCE_TYPE_SEGMENTS: dict[str, str] = {
 }
 
 
+class CiniiAPIError(RuntimeError):
+    """CiNii Research did not return a usable JSON response."""
+
+
+async def _get_json(url: str, params: dict[str, Any]) -> Any:
+    """GET ``url`` and return the decoded JSON body.
+
+    Error messages never include the request URL, because its query string
+    may carry the user's appid.
+
+    Raises:
+        CiniiAPIError: If the response is anything other than HTTP 200 with a
+            JSON body.
+    """
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.get(url, params=params)
+    status = response.status_code
+
+    # AWS WAF answers with an empty "202 Accepted" that only a browser can
+    # resolve, so this must not be mistaken for success.
+    if response.headers.get("x-amzn-waf-action") or status == 202:
+        raise CiniiAPIError(
+            f"CiNii Research blocked this automated request (HTTP {status}, bot "
+            "protection challenge) and returned no data. Retrying immediately is "
+            "unlikely to help. If CINII_APP_ID is not set, set it and try again."
+        )
+    if status == 403:
+        if "appid" in params:
+            hint = "Check that CINII_APP_ID is a valid application ID."
+        else:
+            hint = "CINII_APP_ID is not set; CiNii Research requires an application ID."
+        raise CiniiAPIError(f"CiNii Research refused the request (HTTP 403). {hint}")
+    if status == 404:
+        raise CiniiAPIError("CiNii Research found nothing at this address (HTTP 404).")
+    if status != 200:
+        raise CiniiAPIError(f"CiNii Research returned an unexpected HTTP {status}.")
+    try:
+        return response.json()
+    except ValueError:
+        content_type = response.headers.get("content-type", "unknown")
+        raise CiniiAPIError(
+            f"CiNii Research returned a non-JSON response (content type: {content_type})."
+        ) from None
+
+
 def _make_params(
     query: str,
     count: int,
@@ -78,10 +123,8 @@ async def search_cinii(
         lang=lang,
         appid=os.environ.get("CINII_APP_ID"),
     )
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.get(f"{CINII_API_BASE}{segment}", params=params)
-        response.raise_for_status()
-    return json.dumps(response.json(), ensure_ascii=False, indent=2)
+    data = await _get_json(f"{CINII_API_BASE}{segment}", params)
+    return json.dumps(data, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
@@ -102,10 +145,8 @@ async def get_cinii_item(item_id: str, lang: str = "ja") -> str:
     appid = os.environ.get("CINII_APP_ID")
     if appid:
         params["appid"] = appid
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.get(url, params=params)
-        response.raise_for_status()
-    return json.dumps(response.json(), ensure_ascii=False, indent=2)
+    data = await _get_json(url, params)
+    return json.dumps(data, ensure_ascii=False, indent=2)
 
 
 def main() -> None:
