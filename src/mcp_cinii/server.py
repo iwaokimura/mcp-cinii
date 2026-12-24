@@ -31,6 +31,13 @@ _SORT_ORDERS: dict[str, str] = {
     "citations": "10",
 }
 
+_RESEARCHER_SORT_ORDERS: dict[str, str] = {
+    "relevance": "4",
+    "name": "5",
+    "projects": "20",
+    "products": "30",
+}
+
 # Resource types each option works with, for options that not every type
 # supports (https://support.nii.ac.jp/ja/cir/r_opensearch). The API does not
 # report unsupported combinations: it ignores the option or finds nothing.
@@ -89,6 +96,43 @@ async def _get_json(url: str, params: dict[str, Any]) -> Any:
         raise CiniiAPIError(
             f"CiNii Research returned a non-JSON response (content type: {content_type})."
         ) from None
+
+
+async def _search(
+    segment: str,
+    conditions: dict[str, str],
+    sortorder: str,
+    count: int,
+    start: int,
+    lang: str,
+    extra: dict[str, str] | None = None,
+) -> str:
+    """Run an OpenSearch request and return the response as formatted JSON."""
+    if start > _MAX_START:
+        raise ValueError(
+            f"start must be at most {_MAX_START}; narrow the search instead"
+        )
+    params: dict[str, Any] = {
+        **conditions,
+        **(extra or {}),
+        "format": "json",
+        "count": max(1, min(count, 200)),
+        "start": max(1, start),
+        "lang": lang,
+        "sortorder": sortorder,
+    }
+    appid = os.environ.get("CINII_APP_ID")
+    if appid:
+        params["appid"] = appid
+    data = await _get_json(f"{CINII_API_BASE}{segment}", params)
+    return json.dumps(data, ensure_ascii=False, indent=2)
+
+
+def _sort_order(sort: str, orders: dict[str, str]) -> str:
+    if sort not in orders:
+        valid = ", ".join(repr(k) for k in orders)
+        raise ValueError(f"invalid sort {sort!r}; must be one of {valid}")
+    return orders[sort]
 
 
 def _check_supported(option: str, resource_type: str) -> None:
@@ -160,13 +204,7 @@ async def search_cinii(
         raise ValueError(
             f"invalid resource_type {resource_type!r}; must be one of {valid} or \"\""
         ) from None
-    if sort not in _SORT_ORDERS:
-        valid = ", ".join(repr(k) for k in _SORT_ORDERS)
-        raise ValueError(f"invalid sort {sort!r}; must be one of {valid}")
-    if start > _MAX_START:
-        raise ValueError(
-            f"start must be at most {_MAX_START}; narrow the search instead"
-        )
+    sortorder = _sort_order(sort, _SORT_ORDERS)
 
     conditions = {
         "q": query.strip(),
@@ -188,25 +226,58 @@ async def search_cinii(
         if option in conditions:
             _check_supported(option, resource_type)
 
-    params: dict[str, Any] = {
-        **conditions,
-        "format": "json",
-        "count": max(1, min(count, 200)),
-        "start": max(1, start),
-        "lang": lang,
-        "sortorder": _SORT_ORDERS[sort],
-    }
+    extra = {}
     if has_full_text:
         _check_supported("has_full_text", resource_type)
-        params["hasLinkToFullText"] = "true"
+        extra["hasLinkToFullText"] = "true"
     if sort == "citations":
         _check_supported('sort="citations"', resource_type)
-    appid = os.environ.get("CINII_APP_ID")
-    if appid:
-        params["appid"] = appid
+    return await _search(segment, conditions, sortorder, count, start, lang, extra)
 
-    data = await _get_json(f"{CINII_API_BASE}{segment}", params)
-    return json.dumps(data, ensure_ascii=False, indent=2)
+
+@mcp.tool()
+async def search_cinii_researchers(
+    name: str = "",
+    affiliation: str = "",
+    query: str = "",
+    count: int = 20,
+    start: int = 1,
+    lang: str = "ja",
+    sort: str = "relevance",
+) -> str:
+    """Search CiNii Research for researchers.
+
+    Give at least one of name, affiliation or query. All given conditions must
+    match. Each result has the researcher's name, an affiliation and
+    identifiers such as NRID, KAKEN researcher number and researchmap URL.
+
+    Args:
+        name: Researcher name (e.g. "湯川秀樹").
+        affiliation: Institution name (e.g. "東京大学"). Results can include people
+            whose listed affiliation is now a different one.
+        query: Search keywords, such as a research topic.
+        count: Number of results to return (1–200, default 20).
+        start: 1-based result offset for pagination (default 1). Only the first
+            10000 results can be retrieved.
+        lang: Response language, "ja" (Japanese) or "en" (English). Default "ja".
+        sort: "relevance" (default), "name" (Japanese syllabary order),
+            "projects" (most related projects first), or "products" (most
+            related research products first).
+
+    Returns:
+        JSON-LD response from CiNii Research as a formatted JSON string.
+    """
+    sortorder = _sort_order(sort, _RESEARCHER_SORT_ORDERS)
+    conditions = {
+        "name": name.strip(),
+        "affiliation": affiliation.strip(),
+        "q": query.strip(),
+    }
+    conditions = {k: v for k, v in conditions.items() if v}
+    if not conditions:
+        raise ValueError("give at least one of name, affiliation or query")
+    # Researcher search exists only in v2 of the API.
+    return await _search("v2/researchers", conditions, sortorder, count, start, lang)
 
 
 @mcp.tool()

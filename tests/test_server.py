@@ -12,6 +12,7 @@ from mcp_cinii.server import (
     CiniiAPIError,
     get_cinii_item,
     search_cinii,
+    search_cinii_researchers,
 )
 
 
@@ -359,3 +360,63 @@ async def test_search_cinii_accepts_month_within_same_year():
             return_value=httpx.Response(200, json=SAMPLE_SEARCH_RESPONSE)
         )
         await search_cinii(date_from="202104", date_until="2021")
+
+
+# Trimmed from a real response to /opensearch/v2/researchers?name=湯川秀樹
+# (2026-12-24).
+SAMPLE_RESEARCHER_RESPONSE = {
+    "@type": "channel",
+    "opensearch:totalResults": 1,
+    "opensearch:startIndex": 1,
+    "opensearch:itemsPerPage": 1,
+    "items": [
+        {
+            "@id": "https://cir.nii.ac.jp/crid/1030848083340253056",
+            "@type": "item",
+            "title": "湯川 秀樹",
+            "dc:type": "Researcher",
+            "dc:identifier": [{"@type": "cir:NRID", "@value": "1000000210584"}],
+        }
+    ],
+}
+
+
+@pytest.mark.asyncio
+async def test_search_researchers_uses_v2_and_passes_params(monkeypatch):
+    monkeypatch.setenv("CINII_APP_ID", "test-app-id")
+    with respx.mock:
+        route = respx.get(f"{CINII_API_BASE}v2/researchers").mock(
+            return_value=httpx.Response(200, json=SAMPLE_RESEARCHER_RESPONSE)
+        )
+        result = await search_cinii_researchers(
+            name="湯川秀樹", affiliation="京都大学", query="物理", sort="products", count=999
+        )
+
+    assert json.loads(result)["items"][0]["title"] == "湯川 秀樹"
+    assert dict(route.calls.last.request.url.params) == {
+        "name": "湯川秀樹",
+        "affiliation": "京都大学",
+        "q": "物理",
+        "format": "json",
+        "count": "200",
+        "start": "1",
+        "lang": "ja",
+        "sortorder": "30",
+        "appid": "test-app-id",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({}, "at least one"),
+        ({"name": " "}, "at least one"),
+        ({"name": "a", "sort": "citations"}, "invalid sort"),
+        ({"name": "a", "start": 10001}, "at most 10000"),
+    ],
+)
+async def test_search_researchers_rejects_bad_arguments(kwargs, message):
+    with respx.mock:  # no route: any request would fail the test
+        with pytest.raises(ValueError, match=message):
+            await search_cinii_researchers(**kwargs)

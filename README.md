@@ -29,6 +29,22 @@ resource type does not support, or finds nothing, so this tool rejects them with
 
 Returns CiNii Research JSON-LD response.
 
+### `search_cinii_researchers`
+Search CiNii Research for researchers. Give at least one of `name`, `affiliation` or `query`.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `name` | string | `""` | Researcher name (e.g. `"湯川秀樹"`) |
+| `affiliation` | string | `""` | Institution name (e.g. `"東京大学"`); results can include people now listed elsewhere |
+| `query` | string | `""` | Search keywords, such as a research topic |
+| `count` | int | 20 | Number of results (1–200) |
+| `start` | int | 1 | 1-based offset for pagination; only the first 10000 results can be retrieved |
+| `lang` | string | `"ja"` | Response language: `"ja"` or `"en"` |
+| `sort` | string | `"relevance"` | `"relevance"`, `"name"`, `"projects"` (most related projects first) or `"products"` (most related products first) |
+
+Returns CiNii Research JSON-LD response, including identifiers such as NRID and KAKEN
+researcher number.
+
 ### `get_cinii_item`
 Retrieve metadata for a single CiNii Research item by its ID.
 
