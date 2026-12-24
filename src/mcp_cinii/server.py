@@ -47,8 +47,8 @@ async def _get_json(url: str, params: dict[str, Any]) -> Any:
     if response.headers.get("x-amzn-waf-action") or status == 202:
         raise CiniiAPIError(
             f"CiNii Research blocked this automated request (HTTP {status}, bot "
-            "protection challenge) and returned no data. Retrying immediately is "
-            "unlikely to help. If CINII_APP_ID is not set, set it and try again."
+            "protection challenge) and returned no data. This is a restriction on "
+            "the CiNii side; retrying or changing CINII_APP_ID is unlikely to help."
         )
     if status == 403:
         if "appid" in params:

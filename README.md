@@ -28,10 +28,9 @@ Retrieve metadata for a single CiNii Research item by its ID.
 
 Returns JSON-LD metadata for the item.
 
-> **Known issue (December 2026):** without an `appid`, CiNii Research answers item
-> requests with a bot-protection challenge instead of data, and this tool reports an
-> error. Whether a valid `appid` avoids this has not been confirmed. `search_cinii`
-> is not affected.
+> **Known issue (December 2026):** CiNii Research answers item requests with a
+> bot-protection challenge instead of data, even with a valid `appid`, so this tool
+> currently reports an error. `search_cinii` is not affected.
 
 ## Installation
 
