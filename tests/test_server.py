@@ -279,3 +279,83 @@ async def test_non_json_success_response_raises():
         )
         with pytest.raises(CiniiAPIError, match="non-JSON"):
             await search_cinii("test")
+
+
+@pytest.mark.asyncio
+async def test_search_cinii_sends_filters_and_sort():
+    with respx.mock:
+        route = respx.get(f"{CINII_API_BASE}articles").mock(
+            return_value=httpx.Response(200, json=SAMPLE_SEARCH_RESPONSE)
+        )
+        await search_cinii(
+            resource_type="Article",
+            title="深層学習",
+            creator="佐藤",
+            date_from="2020",
+            date_until="202103",
+            doi="10.1038/nature14539",
+            issn="0028-0836",
+            has_full_text=True,
+            sort="citations",
+        )
+
+    params = route.calls.last.request.url.params
+    assert params["title"] == "深層学習"
+    assert params["creator"] == "佐藤"
+    assert params["from"] == "2020"
+    assert params["until"] == "202103"
+    assert params["doi"] == "10.1038/nature14539"
+    assert params["issn"] == "0028-0836"
+    assert params["hasLinkToFullText"] == "true"
+    assert params["sortorder"] == "10"
+    assert "q" not in params
+
+
+@pytest.mark.asyncio
+async def test_search_cinii_omits_unused_filters():
+    with respx.mock:
+        route = respx.get(f"{CINII_API_BASE}all").mock(
+            return_value=httpx.Response(200, json=SAMPLE_SEARCH_RESPONSE)
+        )
+        await search_cinii("test", start=10000)
+
+    params = route.calls.last.request.url.params
+    assert set(params) - {"appid"} == {"q", "format", "count", "start", "lang", "sortorder"}
+    assert params["sortorder"] == "4"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({}, "at least one"),
+        ({"query": "  "}, "at least one"),
+        ({"has_full_text": True}, "at least one"),
+        ({"query": "a", "sort": "random"}, "invalid sort"),
+        ({"query": "a", "start": 10001}, "at most 10000"),
+        ({"query": "a", "date_from": "2020-01"}, "invalid date_from"),
+        ({"query": "a", "date_until": "202013"}, "invalid date_until"),
+        ({"date_from": "202104", "date_until": "202103"}, "is after"),
+        ({"date_from": "2022", "date_until": "2021"}, "is after"),
+        ({"doi": "10.1/x", "resource_type": "Book"}, "doi cannot be used"),
+        ({"issn": "0028-0836", "resource_type": "Dissertation"}, "issn cannot be used"),
+        (
+            {"query": "a", "has_full_text": True, "resource_type": "Research Project"},
+            "has_full_text cannot be used",
+        ),
+        ({"query": "a", "sort": "citations"}, "citations.* cannot be used"),
+    ],
+)
+async def test_search_cinii_rejects_bad_arguments(kwargs, message):
+    with respx.mock:  # no route: any request would fail the test
+        with pytest.raises(ValueError, match=message):
+            await search_cinii(**kwargs)
+
+
+@pytest.mark.asyncio
+async def test_search_cinii_accepts_month_within_same_year():
+    with respx.mock:
+        respx.get(f"{CINII_API_BASE}all").mock(
+            return_value=httpx.Response(200, json=SAMPLE_SEARCH_RESPONSE)
+        )
+        await search_cinii(date_from="202104", date_until="2021")

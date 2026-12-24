@@ -10,11 +10,22 @@ Search CiNii Research for academic articles, books, grants, and research data.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `query` | string | — | Search keywords (e.g. `"機械学習"` or `"machine learning"`) |
+| `query` | string | `""` | Search keywords (e.g. `"機械学習"` or `"machine learning"`) |
 | `count` | int | 20 | Number of results (1–200) |
-| `start` | int | 1 | 1-based offset for pagination |
+| `start` | int | 1 | 1-based offset for pagination; only the first 10000 results can be retrieved |
 | `lang` | string | `"ja"` | Response language: `"ja"` or `"en"` |
 | `resource_type` | string | `""` | Filter: `"Article"`, `"Book"`, `"Dissertation"`, `"Data"`, `"Research Project"`, or `""` (all) |
+| `title` | string | `""` | Words in the title |
+| `creator` | string | `""` | Name of an author or researcher |
+| `date_from` / `date_until` | string | `""` | Publication, degree or project date range, as `YYYY` or `YYYYMM` |
+| `doi` | string | `""` | DOI (not for `"Book"` or `"Research Project"`) |
+| `issn` | string | `""` | ISSN (not for `"Dissertation"` or `"Research Project"`) |
+| `has_full_text` | bool | `false` | Only items with a link to the full text (not for `"Research Project"`) |
+| `sort` | string | `"relevance"` | `"relevance"`, `"newest"`, `"oldest"`, or `"citations"` (`"Article"` only) |
+
+At least one of `query`, `title`, `creator`, `date_from`, `date_until`, `doi` or `issn` is
+required, and all given conditions must match. CiNii silently ignores options that a
+resource type does not support, or finds nothing, so this tool rejects them with an error.
 
 Returns CiNii Research JSON-LD response.
 
